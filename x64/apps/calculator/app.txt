@@ -1,0 +1,4 @@
+# Shown in the taskbar. exec is the program, icon names a built-in icon.
+name=Calculator
+exec=/apps/calculator/calculator
+icon=calculator

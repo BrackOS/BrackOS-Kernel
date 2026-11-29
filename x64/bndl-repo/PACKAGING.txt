@@ -1,0 +1,36 @@
+Adding a package to bndl
+========================
+
+Layout:   <category>/<name>/<version>/manifest.json  plus your .c files
+
+    games/pong/1.0/manifest.json
+    games/pong/1.0/pong.c
+
+Every folder at the top of the repository is a category, and every folder inside it is a
+package. Names use lower case letters, digits, '-' and '_'.
+
+manifest.json:
+
+    {
+      "format": 1,
+      "name": "pong",              must equal the package folder name
+      "version": "1.0",            must equal the version folder name
+      "category": "games",         must equal the category folder name
+      "title": "Pong",             up to 60 characters
+      "description": "...",        up to 200 characters
+      "author": "you",             optional
+      "main": "pong.c",            the file to compile; it can #include "other.c" files
+      "output": "pong"             optional: the program name (default: the package name)
+    }
+
+Packages are built on the user's machine with bcc, a C compiler for a practical subset of C99
+(no floating point yet). Use only <stdio.h>, <stdlib.h>, <string.h>, <ctype.h>, <stdint.h>,
+<unistd.h> and friends.
+
+After adding or changing anything, run the checker, which verifies the manifests and rewrites
+index.json with the size and SHA-256 of every file, then commit index.json with your change:
+
+    tools/bndl-index .
+
+(In the BrackOS source tree the program is built with: make tools/bndl-index)
+Never edit a published version; put changes in a new version folder.

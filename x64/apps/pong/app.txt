@@ -1,0 +1,4 @@
+# Shown in the taskbar. exec is the program, icon names a built-in icon.
+name=Pong
+exec=/apps/pong/pong
+icon=pong
