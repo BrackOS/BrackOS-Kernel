@@ -1,0 +1,4 @@
+# BrackOS system settings
+# boot_to_desktop: y = open the desktop right after the system starts.
+#                  Esc (with nothing open) or "Exit to text shell" in the Start menu brings you back to the shell.
+boot_to_desktop=n
