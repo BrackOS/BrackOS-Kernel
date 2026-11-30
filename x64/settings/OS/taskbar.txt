@@ -1,0 +1,3 @@
+# Apps pinned to the taskbar, left to right.
+# Each name is a folder in /apps that contains an app.txt (see /apps/pong/app.txt).
+pinned_apps=pong,calculator

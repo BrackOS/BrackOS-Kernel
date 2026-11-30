@@ -1,0 +1,12 @@
+# BrackOS desktop settings
+# One "name=value" per line. Lines starting with # are comments.
+# Colours are RRGGBB hex, for example 2b5e9e. Yes/no settings are y or n.
+
+desktop_bg_color=2b5e9e
+accent_color=4a90d9
+taskbar_color=1b2230
+taskbar_text_color=ffffff
+taskbar_height=40
+show_clock=y
+show_date=y
+clock_24h=y
