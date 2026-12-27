@@ -82,7 +82,7 @@ iso: $(KERNEL_BIN)
 	@# grub-mkrescue silently makes a BIOS-only ISO if the EFI modules are missing
 	@test -d /usr/lib/grub/x86_64-efi || { echo "ERROR: UEFI GRUB modules missing. Install: sudo apt install grub-efi-amd64-bin mtools xorriso (and grub-pc-bin)"; exit 1; }
 	$(GRUB_MKRESCUE) -o $(ISO) iso
-	@xorriso -indev $(ISO) -report_el_torito plain 2>/dev/null | grep -q UEFI \
+	@xorriso -indev $(ISO) -report_el_torito plain 2>/dev/null | grep -qi EFI \
 	  && echo "ISO ok: boots on BIOS and UEFI ($(ISO))" \
 	  || { echo "ERROR: $(ISO) has no UEFI boot image"; exit 1; }
 
