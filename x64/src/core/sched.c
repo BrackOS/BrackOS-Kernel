@@ -241,6 +241,7 @@ void sched_wake(task_t *t) {
 }
 
 void sched_sleep_ticks(uint64_t ticks) {
+    if (!timer_alive()) { schedule(); return; }     /* nothing would ever wake us: only yield */
     uintptr_t flags = irq_save();
     current_task->wake_tick = system_timer.ticks + (ticks ? ticks : 1);
     current_task->state = TASK_BLOCKED;

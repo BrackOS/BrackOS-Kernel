@@ -34,6 +34,9 @@ void mouse_update(void);
 mouse_state_t* mouse_get(void);
 const char* mouse_get_driver_name(void);
 void mouse_irq_handler(void);     // called from the IRQ12 interrupt
+void mouse_nudge(int dx, int dy, uint8_t buttons);   // move/click from another source (arrow keys)
 int  mouse_irq_active(void);      // 1 once the mouse interrupt is on
+void mouse_set_accel(int level);  // 0 (off) to 5, for both the mouse and the arrow keys
+int  mouse_accel(void);
 
 #endif

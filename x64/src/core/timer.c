@@ -31,6 +31,20 @@ void timer_irq_handler(void) {
     }
 }
 
+static int timer_ok = 1;
+
+int timer_alive(void) { return timer_ok; }
+
+/* Do ticks really arrive? Waits without relying on them: a port 0x80 read takes about 1 us. */
+void timer_check(void) {
+    uint64_t start = *(volatile uint64_t *)&system_timer.ticks;
+    timer_ok = 0;
+    for (int i = 0; i < 2000000 && !timer_ok; i++) {
+        (void)inb(0x80);
+        if (*(volatile uint64_t *)&system_timer.ticks >= start + 2) timer_ok = 1;
+    }
+}
+
 /* Get number of ticks since boot */
 uint64_t timer_get_ticks(void) {
     return system_timer.ticks;

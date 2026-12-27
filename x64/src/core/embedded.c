@@ -16,24 +16,14 @@
             ".text\n");                                     \
     extern const uint8_t sym##_start[], sym##_end[];
 
-EMBED(prog_hello,   "user/hello.elf")
-EMBED(prog_forktest,"user/forktest.elf")
-EMBED(prog_spin,    "user/spin.elf")
-EMBED(prog_crash,   "user/crash.elf")
-EMBED(prog_memtest, "user/memtest.elf")
-EMBED(prog_echo,    "user/echo.elf")
-EMBED(prog_fstest,  "user/fstest.elf")
-
+/* No programs are built into this release. To embed one, add a line such as
+ *     EMBED(prog_hello, "user/hello.elf")
+ * and list it below (and make the Makefile build it before this file). */
 typedef struct { const char *name; const uint8_t *start, *end; } embedded_t;
 
+/* ends with an entry whose name is 0 */
 static const embedded_t programs[] = {
-    { "hello",    prog_hello_start,    prog_hello_end },
-    { "forktest", prog_forktest_start, prog_forktest_end },
-    { "spin",     prog_spin_start,     prog_spin_end },
-    { "crash",    prog_crash_start,    prog_crash_end },
-    { "memtest",  prog_memtest_start,  prog_memtest_end },
-    { "echo",     prog_echo_start,     prog_echo_end },
-    { "fstest",   prog_fstest_start,   prog_fstest_end },
+    { 0, 0, 0 }
 };
 
 int embedded_find(const char *name, const uint8_t **data, size_t *len) {
@@ -45,10 +35,10 @@ int embedded_find(const char *name, const uint8_t **data, size_t *len) {
     size_t n = strlen(clean);
     if (n > 4 && strcmp(clean + n - 4, ".elf") == 0) clean[n - 4] = '\0';
 
-    for (size_t i = 0; i < sizeof(programs) / sizeof(programs[0]); i++) {
-        if (strcmp(clean, programs[i].name) == 0) {
-            *data = programs[i].start;
-            *len = (size_t)(programs[i].end - programs[i].start);
+    for (const embedded_t *p = programs; p->name; p++) {
+        if (strcmp(clean, p->name) == 0) {
+            *data = p->start;
+            *len = (size_t)(p->end - p->start);
             return 0;
         }
     }
@@ -56,9 +46,10 @@ int embedded_find(const char *name, const uint8_t **data, size_t *len) {
 }
 
 void embedded_list(void) {
-    for (size_t i = 0; i < sizeof(programs) / sizeof(programs[0]); i++) {
+    if (!programs[0].name) vga_print("  (none built in; programs live on the disk in /bin)\n");
+    for (const embedded_t *p = programs; p->name; p++) {
         vga_print("  ");
-        vga_print(programs[i].name);
+        vga_print(p->name);
         vga_print("\n");
     }
 }

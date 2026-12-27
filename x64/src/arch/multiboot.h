@@ -5,10 +5,15 @@
 
 /* Multiboot2 tag types used by the kernel */
 #define MB_TAG_END          0
+#define MB_TAG_MODULE       3
 #define MB_TAG_MMAP         6
 #define MB_TAG_FRAMEBUFFER  8
 #define MB_TAG_ACPI_OLD     14   /* copy of the ACPI 1.0 RSDP */
 #define MB_TAG_ACPI_NEW     15   /* copy of the ACPI 2.0+ RSDP */
+
+/* Boot modules (GRUB "module2" lines): the n-th one's address range and name.
+ * Returns 0 if there is no such module. */
+int multiboot_module(int index, uint32_t *start, uint32_t *end, const char **name);
 
 /* Memory map tag layout (Multiboot2 spec) */
 typedef struct {

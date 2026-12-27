@@ -1,7 +1,7 @@
 # BrackOS application API
 
 What a program running on BrackOS can rely on: the system-call interface, the C library
-(`libbrack`), and the BrackOS-specific extensions. Version 1.8.0 plus the app-API work described here.
+(`libbrack`), and the BrackOS-specific extensions. Version 1.8.1 plus the app-API work described here.
 
 **Status key.** *Host-tested* means the code ran and was checked on a Linux x86-64 host (the libc
 is compiled from the same sources and talks to Linux through the same syscall numbers).
@@ -29,7 +29,7 @@ Linux syscalls work unchanged. Everything that does not exist on Linux lives at 
 ## 2. Building a program
 
 Put `apps/NAME.c` in the tree and run `make apps` (or `make brkf.img`, which also installs
-`/bin/NAME`). Add the name to `APP_PROGS` in the Makefile. The rules do this:
+`/bin/NAME`). Add the name to `APP_PROGS` in the Makefile (it is empty in this release). The rules do this:
 
 ```
 gcc -O2 -ffreestanding -fPIE -fno-stack-protector -fno-builtin -fno-math-errno \

@@ -20,8 +20,10 @@ void keyboard_init(void);
 void keyboard_enable_irq(void);      /* switch from polling to the IRQ1 handler */
 void keyboard_irq_handler(void);     /* called from the IRQ1 interrupt */
 void keyboard_poll(void);            /* poll by hand (no-op once IRQ1 is on) */
+void keyboard_service(void);         /* drain the controller even with IRQ1 on (lost interrupts) */
 int  keyboard_irq_active(void);
 int keyboard_has_input(void);
+void keyboard_mouse_keys(int on);    /* arrows move the pointer, right Ctrl/Alt click */
 char keyboard_getchar(void);
 
 #endif

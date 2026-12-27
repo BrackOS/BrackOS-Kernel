@@ -24,7 +24,7 @@ void gui_show_desktop(void) {
     
     // Draw "BrackOS" text in taskbar
     uint32_t black = fb_make_color(0, 0, 0);
-    font_draw_string(10, taskbar_y + 12, "BrackOS v" BRACKOS_VERSION, black, white);
+    font_draw_string(10, taskbar_y + 8, "BrackOS v" BRACKOS_VERSION, black, white);
 }
 
 void gui_show_info_window(void) {
@@ -41,15 +41,15 @@ void gui_show_info_window(void) {
     int x = 320;
     int y = 180;
     font_draw_string(x, y, "BrackOS v" BRACKOS_VERSION, black, light_gray);
-    y += 12;
+    y += 18;
     font_draw_string(x, y, "x86-64 Kernel", black, light_gray);
-    y += 12;
+    y += 18;
     font_draw_string(x, y, "64-bit Long Mode", black, light_gray);
-    y += 12;
+    y += 18;
     font_draw_string(x, y, "GRUB 2 Multiboot2", black, light_gray);
-    y += 12;
+    y += 18;
     font_draw_string(x, y, "VGA Display", black, light_gray);
-    y += 12;
+    y += 18;
     font_draw_string(x, y, "PS/2 Keyboard", black, light_gray);
 }
 
@@ -81,7 +81,7 @@ void gui_show_commands_window(void) {
     
     for (int i = 0; i < 10; i++) {
         font_draw_string(x, y, commands[i], black, light_gray);
-        y += 12;
+        y += 18;
     }
 }
 
@@ -99,15 +99,15 @@ void gui_show_about_window(void) {
     int y = 230;
     
     font_draw_string(x, y, "BrackOS", black, light_gray);
-    y += 16;
+    y += 22;
     font_draw_string(x, y, "v" BRACKOS_VERSION, black, light_gray);
-    y += 12;
+    y += 18;
     font_draw_string(x, y, "Minimal 64-bit OS", black, light_gray);
-    y += 12;
+    y += 18;
     font_draw_string(x, y, "x86-64 Architecture", black, light_gray);
-    y += 12;
+    y += 18;
     font_draw_string(x, y, "Educational", black, light_gray);
-    y += 12;
+    y += 18;
     font_draw_string(x, y, "Open Source", black, light_gray);
 }
 

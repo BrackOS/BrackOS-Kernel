@@ -66,6 +66,11 @@ void pmm_init(uint32_t mbi_addr) {
     reserve_range(0x100000, (uint64_t)(uintptr_t)__kernel_bss_end - 0x100000);
     if (mbi_addr) {
         reserve_range(mbi_addr, *(const uint32_t *)(uintptr_t)mbi_addr);
+    /* Boot modules (the RAM disk image) live in ordinary RAM: keep them out of the allocator */
+    {
+        uint32_t ms, me; const char *mn;
+        for (int m = 0; multiboot_module(m, &ms, &me, &mn); m++) reserve_range(ms, me - ms);
+    }
     }
     search_hint = 0;
 }

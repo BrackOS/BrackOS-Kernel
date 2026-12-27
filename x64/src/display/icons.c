@@ -41,8 +41,8 @@ static void icon_generic(const char *label, int x, int y, int s, uint32_t accent
     box(x + 1, y + 1, s - 2, s - 2, accent);
     char ch = (label && label[0]) ? label[0] : '?';
     if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 32);
-    int scale = s >= 24 ? s / 12 : 1;
-    int gx = x + (s - 8 * scale) / 2, gy = y + (s - 8 * scale) / 2;
+    int scale = s >= 40 ? s / 20 : 1;
+    int gx = x + (s - FONT_WIDTH * scale) / 2, gy = y + (s - FONT_HEIGHT * scale) / 2;
     font_draw_char_scaled(gx, gy, ch, C(0xFFFFFF), C(accent), scale, scale);
 }
 

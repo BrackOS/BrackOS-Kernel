@@ -93,14 +93,14 @@ void window_init_buffer(window_t *win) {
 void window_draw(const window_t *win) {
     if (!win->visible) return;
 
-    const int bar_h = 16;
+    const int bar_h = 20;
     uint32_t title_bg = fb_make_color(0, 0, 128);
     uint32_t title_fg = fb_make_color(255, 255, 255);
     uint32_t border   = fb_make_color(64, 64, 64);
 
     fb_fill_rect(win->x, win->y, win->width, win->height, win->bg_color);
     fb_fill_rect(win->x, win->y, win->width, bar_h, title_bg);
-    font_draw_string(win->x + 4, win->y + 4, win->title, title_fg, title_bg);
+    font_draw_string(win->x + 4, win->y + 2, win->title, title_fg, title_bg);
 
     for (int x = win->x; x < win->x + win->width; x++) {
         fb_set_pixel(x, win->y, border);

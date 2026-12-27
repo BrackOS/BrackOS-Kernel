@@ -85,7 +85,7 @@ void vga_set_color(uint8_t fg, uint8_t bg) {
 static void cell_put(size_t r, size_t c, unsigned char ch) {
     if (gfx) {
         gfx_cursor_hide();
-        font_draw_char_scaled((int)(c * CELL_W), (int)(r * CELL_H), (char)ch, gfx_fg, gfx_bg, 1, 2);
+        font_draw_char_scaled((int)(c * CELL_W), (int)(r * CELL_H), (char)ch, gfx_fg, gfx_bg, 1, 1);
     } else {
         buffer[r * con_w + c] = vga_entry(ch, color);
     }
@@ -114,6 +114,9 @@ void vga_clear(void) {
 
 void vga_init(void) {
     color = vga_entry_color(7, 0);
+    /* With a framebuffer (always the case under UEFI) never touch the legacy
+     * text buffer or VGA ports: there may be no VGA hardware behind them. */
+    if (fb.available && vga_use_framebuffer()) return;
     vga_enable_cursor();
     vga_clear();
 }

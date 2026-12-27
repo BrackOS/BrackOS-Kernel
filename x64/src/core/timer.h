@@ -35,4 +35,7 @@ void timer_sleep_ticks(uint64_t ticks);
 /* Global timer */
 extern timer_t system_timer;
 
+void timer_check(void);       /* at boot: are timer interrupts arriving? */
+int  timer_alive(void);
+
 #endif

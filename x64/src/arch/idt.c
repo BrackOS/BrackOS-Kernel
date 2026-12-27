@@ -9,6 +9,8 @@
 #include "apic.h"
 #include "sched.h"
 #include "process.h"
+#include "fb.h"
+#include "serial.h"
 
 #define IDT_ENTRIES 256
 
@@ -35,17 +37,39 @@ static const char *const exception_names[32] = {
     "Reserved", "VMM communication", "Security", "Reserved"
 };
 
+static void dump_reg(const char *name, uint64_t v) {
+    vga_print(name);
+    vga_print("=");
+    vga_print_hex(v);
+    vga_print("  ");
+}
+
 // Called from isr_common. Prints what happened and halts.
 void exception_handler(uintptr_t vector, uintptr_t error_code, uintptr_t ip, trap_frame_t *frame) {
+    static volatile int in_exception = 0;
+
     /* A user program misbehaved: stop that process, keep the system running */
     if (frame && TRAP_FROM_USER(frame)) proc_user_fault(frame, vector, error_code);
 
+    /* From here on the system is going down. Draw straight to the screen (the
+     * back buffer or heap may be the thing that is broken). */
+    fb_panic_mode();
+    if (in_exception) {
+        serial_print("\nNESTED EXCEPTION while reporting a crash, vector ");
+        vga_print_int((int)vector);
+        vga_print(" at ");
+        vga_print_hex(ip);
+        vga_print("\nSystem halted.\n");
+        for (;;) asm volatile("cli; hlt");
+    }
+    in_exception = 1;
+
     vga_set_color(12, 0);  // Red text
-    vga_print("\nEXCEPTION ");
+    vga_print("\n*** KERNEL EXCEPTION ");
     vga_print_int((int)vector);
     vga_print(": ");
     vga_print(vector < 32 ? exception_names[vector] : "Unknown");
-    vga_print("\n  Error code: ");
+    vga_print(" ***\n  Error code: ");
     vga_print_hex(error_code);
     vga_print("\n  At address: ");
     vga_print_hex(ip);
@@ -69,6 +93,43 @@ void exception_handler(uintptr_t vector, uintptr_t error_code, uintptr_t ip, tra
     }
     if (vector == 8) {
         vga_print("  Most likely a kernel stack overflow (the guard page was hit)\n");
+    }
+
+    /* Registers, so a photo of the screen is enough to debug from */
+    vga_set_color(14, 0);
+    if (frame) {
+        dump_reg("RAX", frame->rax); dump_reg("RBX", frame->rbx); dump_reg("RCX", frame->rcx); vga_print("\n");
+        dump_reg("RDX", frame->rdx); dump_reg("RSI", frame->rsi); dump_reg("RDI", frame->rdi); vga_print("\n");
+        dump_reg("RBP", frame->rbp); dump_reg("RSP", frame->rsp); dump_reg("R8 ", frame->r8);  vga_print("\n");
+        dump_reg("R9 ", frame->r9);  dump_reg("R10", frame->r10); dump_reg("R11", frame->r11); vga_print("\n");
+        dump_reg("R12", frame->r12); dump_reg("R13", frame->r13); dump_reg("R14", frame->r14); vga_print("\n");
+        dump_reg("R15", frame->r15); dump_reg("RIP", frame->rip); dump_reg("FLG", frame->rflags); vga_print("\n");
+        dump_reg("CS ", frame->cs);  dump_reg("SS ", frame->ss);  vga_print("\n");
+    }
+    {
+        uintptr_t cr0, cr3, cr4;
+        __asm__ volatile("mov %%cr0, %0" : "=r"(cr0));
+        __asm__ volatile("mov %%cr3, %0" : "=r"(cr3));
+        __asm__ volatile("mov %%cr4, %0" : "=r"(cr4));
+        dump_reg("CR0", cr0); dump_reg("CR3", cr3); dump_reg("CR4", cr4); vga_print("\n");
+    }
+    if (frame) {
+        /* Call chain from the frame-pointer links (kernel is built without
+         * -fomit-frame-pointer). Only follow pointers into low memory. */
+        vga_print("Call chain: ");
+        vga_print_hex(frame->rip);
+        uintptr_t bp = (uintptr_t)frame->rbp;
+        for (int depth = 0; depth < 8; depth++) {
+            if (bp < 0x100000 || bp >= 0x100000000ULL || (bp & 7)) break;
+            uintptr_t ret = ((uintptr_t *)bp)[1];
+            if (ret < 0x100000 || ret >= 0x10000000) break;
+            vga_print(" <- ");
+            vga_print_hex(ret);
+            uintptr_t next = ((uintptr_t *)bp)[0];
+            if (next <= bp) break;
+            bp = next;
+        }
+        vga_print("\n  (resolve with: addr2line -f -e kernel.elf <address>)\n");
     }
     vga_set_color(7, 0);
     vga_print("System halted.\n");
@@ -133,6 +194,7 @@ void irq_handler(uintptr_t vector, trap_frame_t *frame) {
     switch (irq) {
         case IRQ_TIMER:
             timer_irq_handler();
+            if (keyboard_irq_active()) keyboard_irq_handler();   /* catches lost keyboard/mouse interrupts */
             send_eoi(irq);               /* before the scheduler: it may switch tasks */
             sched_tick(frame);
             return;
@@ -213,6 +275,23 @@ void pic_disable_irq(int irq) {
     uint8_t mask = inb(port);
     mask |= (1 << (irq % 8));   // Set bit to disable
     outb(port, mask);
+}
+
+/* Exceptions only: no PIC, no interrupts enabled. Installed as early as
+ * possible so a fault during boot is reported instead of silently rebooting
+ * (a triple fault). Call again with use_ist=1 once the TSS is loaded. */
+void idt_early_init(int use_ist) {
+    for (int i = 0; i < 32; i++) {
+        idt_set_entry(i, isr_stub_table[i], 0x08, IDT_GATE_INTERRUPT);
+    }
+    if (use_ist) {
+        idt[8].ist = IST_DOUBLE_FAULT;
+        idt[2].ist = IST_CRASH;
+        idt[18].ist = IST_CRASH;
+    }
+    idt_ptr.limit = (sizeof(idt) - 1);
+    idt_ptr.base = (uintptr_t)&idt[0];
+    asm volatile("lidt %0" : : "m"(idt_ptr));
 }
 
 // Initialize IDT and PIC

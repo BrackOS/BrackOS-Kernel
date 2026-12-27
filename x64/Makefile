@@ -20,11 +20,13 @@ DISK_KB       ?= 65536
 BRKF_IMG      ?= brkf.img
 
 # Programs. Defined here, before the rules that list them as prerequisites.
+APP_PROGS   =                                    # console programs: apps/NAME.c becomes /bin/NAME
 SETTINGS_FILES = $(wildcard settings/OS/*.txt)
 GUI_APPS    = pong calculator                    # windowed programs, installed as /apps/NAME/NAME
 GUI_APP_ELFS = $(foreach a,$(GUI_APPS),apps/$(a)/$(a).elf)
 GUI_APP_FILES = $(wildcard apps/*/app.txt)
-ALL_APP_ELFS = apps/lua.elf $(GUI_APP_ELFS)
+APP_ELFS    = $(APP_PROGS:%=apps/%.elf)
+ALL_APP_ELFS = $(APP_ELFS) apps/lua.elf $(GUI_APP_ELFS)
 BRKF_MB       ?= 64
 
 CFLAGS    = -ffreestanding -fno-stack-protector -fno-builtin -fno-pic -fno-pie \
@@ -47,7 +49,7 @@ KERNEL_BIN = kernel.bin
 
 ISO = kernel.iso
 
-.PHONY: libc apps all clean distclean rebuild iso run run-nodisk disk newdisk brkfdisk newbrkf brkf-tools
+.PHONY: libc apps all clean distclean rebuild iso run run-uefi run-nodisk disk newdisk brkfdisk newbrkf brkf-tools
 
 all: $(KERNEL_BIN)
 
@@ -64,12 +66,25 @@ $(KERNEL_BIN): $(KERNEL_ELF)
 	$(OBJCOPY) -O binary $^ $@
 
 # --- ISO ---
+# The ISO carries a small BRKF disk image (the OS's programs, 16 MB) that GRUB
+# loads into RAM: machines without an IDE disk (nearly all current laptops) then
+# still have the full system. Changes to it are lost at power-off.
+BRKF_RAM_IMG = brkf_ram.img
+BRKF_RAM_MB ?= 16
+
 iso: $(KERNEL_BIN)
+	$(MAKE) --no-print-directory BRKF_IMG=$(BRKF_RAM_IMG) BRKF_MB=$(BRKF_RAM_MB) $(BRKF_RAM_IMG)
 	rm -rf iso
 	mkdir -p iso/boot/grub
 	cp $(KERNEL_BIN) iso/boot/kernel.bin
+	cp $(BRKF_RAM_IMG) iso/boot/brkf.img
 	cp grub/grub.cfg iso/boot/grub/grub.cfg
+	@# grub-mkrescue silently makes a BIOS-only ISO if the EFI modules are missing
+	@test -d /usr/lib/grub/x86_64-efi || { echo "ERROR: UEFI GRUB modules missing. Install: sudo apt install grub-efi-amd64-bin mtools xorriso (and grub-pc-bin)"; exit 1; }
 	$(GRUB_MKRESCUE) -o $(ISO) iso
+	@xorriso -indev $(ISO) -report_el_torito plain 2>/dev/null | grep -qi EFI \
+	  && echo "ISO ok: boots on BIOS and UEFI ($(ISO))" \
+	  || { echo "ERROR: $(ISO) has no UEFI boot image"; exit 1; }
 
 # --- Test disk (a partition-less FAT32 image, mounted by the kernel as A:) ---
 # Needs dosfstools (mkfs.fat); mtools (mcopy) is used to add HELLO.TXT.
@@ -98,6 +113,7 @@ $(BRKF_IMG): $(ALL_APP_ELFS) $(SETTINGS_FILES) $(GUI_APP_FILES) bcc/cc.elf bndl/
 	rm -f $@
 	tools/mkfs.brkf -L BrackOS -s $(BRKF_MB)M $@
 	tools/brkf $@ mkdir /bin
+	for p in $(APP_PROGS); do tools/brkf $@ put apps/$$p.elf /bin/$$p || exit 1; done
 	tools/brkf $@ put apps/lua.elf /bin/lua
 	tools/brkf $@ mkdir /lua
 	tools/brkf $@ mkdir /apps
@@ -137,12 +153,22 @@ run: iso $(DISK) $(BRKF_IMG)
 		-drive file=$(BRKF_IMG),format=raw,if=ide,index=1 -m 512 -serial stdio \
 		-netdev user,id=n0 -device e1000,netdev=n0 -object filter-dump,id=f0,netdev=n0,file=net.pcap
 
+# Boot the ISO under UEFI firmware (OVMF), like a modern laptop does.
+# Needs: sudo apt install ovmf   (OVMF_CODE/VARS paths can be overridden)
+OVMF_CODE ?= $(firstword $(wildcard /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/ovmf/OVMF.fd))
+OVMF_VARS ?= $(firstword $(wildcard /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd))
+run-uefi: iso
+	cp $(OVMF_VARS) ovmf_vars.fd
+	$(QEMU) -machine q35 -cpu max -m 2048 \
+		-drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) -drive if=pflash,format=raw,file=ovmf_vars.fd \
+		-cdrom $(ISO) -boot order=d -serial stdio
+
 run-nodisk: iso
 	$(QEMU) -cdrom $(ISO) -m 512 -serial stdio \
 		-netdev user,id=n0 -device e1000,netdev=n0 -object filter-dump,id=f0,netdev=n0,file=net.pcap
 
 clean:
-	rm -f $(OBJS) $(OBJS:.o=.d) $(ALL_APP_ELFS) apps/*.o $(BCC_OBJS) bcc/cc.elf bcc/bcc-host bndl/bndl.elf tools/bndl-index $(KERNEL_ELF) $(KERNEL_BIN) $(ISO)
+	rm -f $(OBJS) $(OBJS:.o=.d) $(ALL_APP_ELFS) apps/*.o $(BCC_OBJS) bcc/cc.elf bcc/bcc-host bndl/bndl.elf tools/bndl-index $(KERNEL_ELF) $(KERNEL_BIN) $(ISO) $(BRKF_RAM_IMG)
 	rm -rf iso
 	$(MAKE) -C tools clean
 	$(MAKE) -C libc clean
@@ -187,6 +213,9 @@ third_party/lua-5.5.1/build/%.o: $(LUA_SRC_DIR)/%.c apps/lua_brack.h $(wildcard 
 apps/lua.elf: $(LUA_OBJS) $(LIBBRACK)
 	$(LD) $(APP_LDFLAGS) -o $@ $(LUA_OBJS) $(LIBBRACK)
 
+$(APP_ELFS): apps/%.elf: apps/%.o $(LIBBRACK)
+	$(LD) $(APP_LDFLAGS) -o $@ apps/$*.o $(LIBBRACK)
+
 $(GUI_APP_ELFS): apps/%.elf: apps/%.o $(LIBBRACK)
 	$(LD) $(APP_LDFLAGS) -o $@ apps/$*.o $(LIBBRACK)
 
@@ -230,3 +259,9 @@ bndl-index: tools/bndl-index
 -include $(OBJS:.o=.d)
 
 rebuild: clean all
+
+# Host-side check of the RTL8168 driver's ring logic against a software model of the chip
+test-nic: tools/test_rtl8168.c src/net/rtl8168.c
+	gcc -O1 -g -Wall -Wextra -Wno-unused-function -I src/net -o /tmp/test_rtl8168 tools/test_rtl8168.c
+	/tmp/test_rtl8168
+.PHONY: test-nic

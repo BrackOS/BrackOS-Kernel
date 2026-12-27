@@ -2,7 +2,7 @@
 #include "io.h"
 #include "vga.h"
 
-#define MAX_PCI 64
+#define MAX_PCI 256
 
 static pci_dev_t devs[MAX_PCI];
 static int ndev;
