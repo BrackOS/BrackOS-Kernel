@@ -40,10 +40,12 @@ multiboot_header_start:
     dd 12
     dd _start
 
-    ; Framebuffer request tag (type 5): ask GRUB for a 1024x768, 32-bit
-    ; graphics mode. The kernel reads the result from the boot information
-    ; (fb.c). If GRUB cannot do it, it keeps text mode and the kernel falls
-    ; back to the VGA text console.
+    ; Framebuffer request tag (type 5): ask GRUB for a 32-bit graphics mode.
+    ; 1024x768 is the safe default every GOP/VBE offers; grub.cfg can ask for
+    ; something bigger through gfxpayload, which GRUB tries first. (Do NOT use
+    ; 0x0 "no preference": under UEFI GRUB then hands over a text mode, and
+    ; UEFI has no VGA text screen.) The kernel reads the result from the boot
+    ; information (fb.c) and handles any size.
     align 8
     dw 5
     dw 0
@@ -90,6 +92,19 @@ bits 32
 global _start
 extern kmain
 
+; Boot trace on COM1 (no init, no waiting): one letter per milestone, so a
+; machine that dies before the kernel's own console is up still leaves a clue
+; on a serial port. S = entered, P = about to enable paging, L = 64-bit mode.
+%macro BEACON32 1
+    push eax
+    push edx
+    mov dx, 0x3F8
+    mov al, %1
+    out dx, al
+    pop edx
+    pop eax
+%endmacro
+
 _start:
     ; Set up stack (still in 32-bit mode)
     mov esp, stack_top
@@ -97,6 +112,7 @@ _start:
     ; Save multiboot info pointer (GRUB passes it in ebx). cpuid below
     ; clobbers ebx, so this must happen first. edi is not touched again.
     mov edi, ebx
+    BEACON32 'S'
 
     ; GRUB leaves 0x36d76289 in eax when it loaded us via Multiboot2
     cmp eax, 0x36d76289
@@ -173,6 +189,8 @@ _start:
     or eax, 0x100               ; LM bit
     wrmsr
 
+    BEACON32 'P'
+
     ; Enable paging
     mov eax, cr0
     or eax, 0x80000000          ; PG bit
@@ -189,6 +207,17 @@ _start:
 .no_long_mode:
     mov esi, msg_no_long_mode
 .fail:
+    ; Also send the message to COM1: under UEFI there is no VGA text screen
+    mov ebx, esi
+    mov dx, 0x3F8
+.ser:
+    mov al, [ebx]
+    test al, al
+    jz .serdone
+    out dx, al
+    inc ebx
+    jmp .ser
+.serdone:
     mov edi, 0xB8000
     mov ecx, 80 * 25
     mov ax, 0x4F20              ; white on red, space: clear the screen red
@@ -211,6 +240,10 @@ msg_no_long_mode: db 'BrackOS: this CPU has no 64-bit mode (x86-64 required).', 
 
 bits 64
 long_mode_start:
+    mov dx, 0x3F8                ; trace: 64-bit mode reached
+    mov al, 'L'
+    out dx, al
+
     ; Set up 64-bit segments
     mov ax, 0x10
     mov ss, ax

@@ -9,6 +9,7 @@
 
 #define APIC_SPURIOUS_VECTOR 0x2F
 
+void     apic_prepare(void);              /* before interrupts are enabled: keep the 8259 path to the CPU open */
 int      apic_init(void);                 /* call with the PIT timer running; 1 = APIC mode is on */
 int      apic_is_active(void);
 void     lapic_eoi(void);

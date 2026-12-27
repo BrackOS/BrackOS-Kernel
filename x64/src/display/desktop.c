@@ -3,6 +3,7 @@
 #include "font.h"
 #include "cursor.h"
 #include "mouse.h"
+#include "keyboard.h"
 #include "rtc.h"
 #include "timer.h"
 #include "settings.h"
@@ -17,7 +18,7 @@
 /* ---------- constants ---------- */
 
 #define MAX_WIN      8
-#define TITLE_H      22
+#define TITLE_H      24
 #define BTN_SZ       16
 #define START_W      92
 #define MENU_W       224
@@ -48,6 +49,7 @@ static int active;
 static int cur_x, cur_y;                       /* mouse pointer */
 static int scr_w, scr_h;
 static int tb_h, tb_y;                         /* taskbar height and top edge */
+static int arrow_mouse = 1;       /* arrow keys move the pointer */
 static int show_clock, show_date, clock_24h;
 static int boot_to_desktop;                    /* OS/system: open the desktop at startup */
 
@@ -172,10 +174,12 @@ static void load_settings(void) {
     c_bar      = settings_file_color(&f, "taskbar_color", 0x1B2230);
     c_bar_text = settings_file_color(&f, "taskbar_text_color", 0xFFFFFF);
     c_accent   = settings_file_color(&f, "accent_color", 0x4A90D9);
-    tb_h       = (int)settings_file_int(&f, "taskbar_height", 32, 24, 64);
+    tb_h       = (int)settings_file_int(&f, "taskbar_height", 40, 24, 64);
     show_clock = settings_file_bool(&f, "show_clock", 1);
     show_date  = settings_file_bool(&f, "show_date", 1);
     clock_24h  = settings_file_bool(&f, "clock_24h", 1);
+    mouse_set_accel((int)settings_file_int(&f, "mouse_accel", 2, 0, 5));
+    arrow_mouse = settings_file_bool(&f, "mouse_keys", 1);
     settings_close(&f);
     settings_open(&f, "OS/system");
     boot_to_desktop = settings_file_bool(&f, "boot_to_desktop", 0);
@@ -218,9 +222,15 @@ static void date_string(char *buf, int cap, const rtc_time_t *t) {
 
 /* ---------- geometry ---------- */
 
+/* With the 16-pixel font the date goes under the time only if the taskbar is tall enough; otherwise beside it */
+static int tray_two_lines(void) { return show_date && tb_h >= 2 * FONT_HEIGHT + 4; }
+
 static int tray_width(void) {
     if (!show_clock) return 0;
-    return (show_date ? 7 : (clock_24h ? 5 : 8)) * FONT_WIDTH + 20;
+    int time_chars = clock_24h ? 5 : 8;
+    if (!show_date) return time_chars * FONT_WIDTH + 20;
+    if (tray_two_lines()) return (clock_24h ? 6 : 8) * FONT_WIDTH + 20;
+    return (6 + 2 + time_chars) * FONT_WIDTH + 20;
 }
 
 /* ---- pinned apps: square icon buttons right of the Start button ---- */
@@ -326,16 +336,17 @@ static void client_rect(const gwin_t *w, int *x, int *y, int *cw, int *ch) {
 
 static void draw_about(int cx, int cy, int cw, int ch) {
     (void)cw; (void)ch;
-    for (int i = 0; "BrackOS"[i]; i++) font_draw_char_scaled(cx + 18 + i * 24, cy + 16, "BrackOS"[i], fbc(c_accent), fbc(c_win_bg), 3, 3);
+    for (int i = 0; "BrackOS"[i]; i++) font_draw_char_scaled(cx + 18 + i * 18, cy + 14, "BrackOS"[i], fbc(c_accent), fbc(c_win_bg), 2, 2);
     char b[64];
     scopy(b, "Version ", sizeof(b)); scat(b, BRACKOS_VERSION, sizeof(b));
-    text(cx + 18, cy + 52, b, c_win_text, c_win_bg);
-    text(cx + 18, cy + 66, "A small 64-bit hobby operating system.", c_win_dim, c_win_bg);
-    fill(cx + 18, cy + 90, cw - 36, 1, 0xC8C8C8);
-    text(cx + 18, cy + 104, "Included software", c_win_text, c_win_bg);
-    text(cx + 18, cy + 120, "Lua 5.5.1  (MIT license)", c_win_text, c_win_bg);
-    text(cx + 18, cy + 132, "Copyright (C) 1994-2026", c_win_dim, c_win_bg);
-    text(cx + 18, cy + 144, "Lua.org, PUC-Rio", c_win_dim, c_win_bg);
+    text(cx + 18, cy + 54, b, c_win_text, c_win_bg);
+    text(cx + 18, cy + 74, "A small 64-bit hobby operating system.", c_win_dim, c_win_bg);
+    fill(cx + 18, cy + 102, cw - 36, 1, 0xC8C8C8);
+    text(cx + 18, cy + 114, "Included software", c_win_text, c_win_bg);
+    text(cx + 18, cy + 136, "Lua 5.5.1  (MIT license)", c_win_text, c_win_bg);
+    text(cx + 18, cy + 154, "Copyright (C) 1994-2026", c_win_dim, c_win_bg);
+    text(cx + 18, cy + 172, "Lua.org, PUC-Rio", c_win_dim, c_win_bg);
+    text(cx + 18, cy + 194, "Font: DejaVu Sans Mono (see docs)", c_win_dim, c_win_bg);
 }
 
 static void row(int cx, int y, const char *label, const char *value) {
@@ -348,19 +359,19 @@ static void draw_sysinfo(int cx, int cy, int cw, int ch) {
     char b[96];
     int y = cy + 16;
     scopy(b, "BrackOS ", sizeof(b)); scat(b, BRACKOS_VERSION, sizeof(b)); scat(b, " (x86-64)", sizeof(b));
-    row(cx, y, "System", b); y += 16;
+    row(cx, y, "System", b); y += 20;
     b[0] = 0; scat_u(b, (unsigned long)scr_w, sizeof(b)); scat(b, " x ", sizeof(b)); scat_u(b, (unsigned long)scr_h, sizeof(b)); scat(b, ", 32-bit colour", sizeof(b));
-    row(cx, y, "Display", b); y += 16;
+    row(cx, y, "Display", b); y += 20;
     uint64_t total_mb = (uint64_t)pmm_total_frames() * 4 / 1024, free_mb = (uint64_t)pmm_free_frame_count() * 4 / 1024;
     b[0] = 0; scat_u(b, (unsigned long)(total_mb - free_mb), sizeof(b)); scat(b, " MB used of ", sizeof(b)); scat_u(b, (unsigned long)total_mb, sizeof(b)); scat(b, " MB", sizeof(b));
-    row(cx, y, "Memory", b); y += 16;
+    row(cx, y, "Memory", b); y += 20;
     uptime_t up = rtc_get_uptime();
     b[0] = 0;
     if (up.days) { scat_u(b, up.days, sizeof(b)); scat(b, "d ", sizeof(b)); }
     scat_2(b, up.hours, sizeof(b)); scat(b, ":", sizeof(b)); scat_2(b, up.minutes, sizeof(b)); scat(b, ":", sizeof(b)); scat_2(b, up.seconds, sizeof(b));
-    row(cx, y, "Uptime", b); y += 16;
-    row(cx, y, "Mouse", mouse_get_driver_name()); y += 16;
-    row(cx, y, "Disk", kbrkf_mounted() ? "BRKF volume mounted" : "no BRKF volume"); y += 16;
+    row(cx, y, "Uptime", b); y += 20;
+    row(cx, y, "Mouse", mouse_get_driver_name()); y += 20;
+    row(cx, y, "Disk", kbrkf_mounted() ? "BRKF volume mounted" : "no BRKF volume"); y += 20;
 }
 
 /* ---- the Settings window: every desktop setting can be changed here, takes effect at once, and is saved ---- */
@@ -380,14 +391,18 @@ static const sdef_t sdefs[] = {
     { "OS/desktop", "show_date",          "Show date",       ST_BOOL,  0, 1, 1 },
     { "OS/desktop", "clock_24h",          "24-hour clock",   ST_BOOL,  0, 1, 1 },
     { "OS/system",  "boot_to_desktop",    "Open at startup", ST_BOOL,  0, 1, 1 },
+    { "OS/desktop", "mouse_accel",        "Mouse acceleration", ST_INT, 0, 5, 1 },
+    { "OS/desktop", "mouse_keys",         "Arrow-key mouse", ST_BOOL,  0, 1, 1 },
 };
 #define SDEFS ((int)(sizeof(sdefs) / sizeof(sdefs[0])))
-static const long sdef_default[SDEFS] = { 0x2B5E9E, 0x4A90D9, 0x1B2230, 0xFFFFFF, 32, 1, 1, 1, 0 };
+static const long sdef_default[SDEFS] = { 0x2B5E9E, 0x4A90D9, 0x1B2230, 0xFFFFFF, 40, 1, 1, 1, 0, 2, 1 };
 static const uint32_t palette[] = { 0x2B5E9E, 0x1F7A5C, 0x7A3B8E, 0xA33A4A, 0xC9822B, 0x3A3F4B, 0x0F1B33, 0x1B2230, 0x4A90D9, 0xFFFFFF };
 #define PALETTE_N ((int)(sizeof(palette) / sizeof(palette[0])))
 
-#define SET_ROWS_Y 38             /* where the first row starts, below the window's top edge of the drawing area */
-#define SET_ROW_H  26
+#define SET_ROWS_Y 44             /* where the first row starts, below the window's top edge of the drawing area */
+#define SET_ROW_H  30
+#define TG_W       42             /* on/off switch */
+#define TG_H       22
 #define SET_X0     190            /* left edge of the controls */
 #define SW_W       17             /* palette swatch */
 #define SW_STEP    20
@@ -402,6 +417,8 @@ static long setting_get(int i) {
     case 5: return show_clock;
     case 6: return show_date;
     case 7: return clock_24h;
+    case 9: return mouse_accel();
+    case 10: return arrow_mouse;
     default: return boot_to_desktop;
     }
 }
@@ -421,6 +438,8 @@ static void setting_put(int i, long v) {
     case 5: show_clock = (int)v; break;
     case 6: show_date = (int)v; break;
     case 7: clock_24h = (int)v; break;
+    case 9: mouse_set_accel((int)v); break;
+    case 10: arrow_mouse = (int)v; if (active) keyboard_mouse_keys(arrow_mouse); break;
     default: boot_to_desktop = (int)v; break;
     }
     derive_colors();
@@ -463,34 +482,61 @@ static void settings_reset_defaults(void) {
 }
 
 /* Control rectangles, relative to the window's drawing area */
-static void ctl_bool(int row, int *x, int *y, int *w, int *h) { *x = SET_X0; *y = SET_ROWS_Y + row * SET_ROW_H + 4; *w = 48; *h = 18; }
-static void ctl_minus(int row, int *x, int *y, int *w, int *h) { *x = SET_X0; *y = SET_ROWS_Y + row * SET_ROW_H + 4; *w = 22; *h = 18; }
-static void ctl_plus(int row, int *x, int *y, int *w, int *h) { *x = SET_X0 + 22 + 8 + 4 * FONT_WIDTH + 8; *y = SET_ROWS_Y + row * SET_ROW_H + 4; *w = 22; *h = 18; }
-static void ctl_swatch(int row, int k, int *x, int *y, int *w, int *h) { *x = SET_X0 + k * SW_STEP; *y = SET_ROWS_Y + row * SET_ROW_H + 4; *w = SW_W; *h = 18; }
-static void ctl_reset(int *x, int *y, int *w, int *h) { *x = 14; *y = SET_ROWS_Y + SDEFS * SET_ROW_H + 14; *w = 140; *h = 22; }
+static void ctl_bool(int row, int *x, int *y, int *w, int *h) { *x = SET_X0; *y = SET_ROWS_Y + row * SET_ROW_H + 4; *w = TG_W; *h = TG_H; }
+static void ctl_minus(int row, int *x, int *y, int *w, int *h) { *x = SET_X0; *y = SET_ROWS_Y + row * SET_ROW_H + 4; *w = 22; *h = 22; }
+static void ctl_plus(int row, int *x, int *y, int *w, int *h) { *x = SET_X0 + 22 + 8 + 4 * FONT_WIDTH + 8; *y = SET_ROWS_Y + row * SET_ROW_H + 4; *w = 22; *h = 22; }
+static void ctl_swatch(int row, int k, int *x, int *y, int *w, int *h) { *x = SET_X0 + k * SW_STEP; *y = SET_ROWS_Y + row * SET_ROW_H + 4; *w = SW_W; *h = 22; }
+static void ctl_reset(int *x, int *y, int *w, int *h) { *x = 14; *y = SET_ROWS_Y + SDEFS * SET_ROW_H + 14; *w = 160; *h = 26; }
 
 static void button(int x, int y, int w, int h, const char *label, uint32_t bg, uint32_t fg) {
     fill(x, y, w, h, bg);
     text(x + (w - slen(label) * FONT_WIDTH) / 2, y + (h - FONT_HEIGHT) / 2, label, fg, bg);
 }
 
+/* A filled pill: the two ends are half circles of diameter h (w == h gives a circle) */
+static void pill(int x, int y, int w, int h, uint32_t rgb) {
+    for (int j = 0; j < h; j++) {
+        int dy = 2 * j + 1 - h, inset = 0;
+        while (inset < h / 2) {
+            int dx = 2 * inset + 1 - h;
+            if (dx * dx + dy * dy <= h * h) break;
+            inset++;
+        }
+        fill(x + inset, y + j, w - 2 * inset, 1, rgb);
+    }
+}
+
+/* An on/off switch: a rounded track in the accent colour when on, a white knob that sits right (on) or left (off) */
+static void draw_toggle(int x, int y, int on) {
+    uint32_t track = on ? c_accent : 0xB4BAC6;
+    pill(x - 1, y - 1, TG_W + 2, TG_H + 2, on ? shade(c_accent, -50) : 0x8A92A2);       /* outline */
+    pill(x, y, TG_W, TG_H, track);
+    int d = TG_H - 6;
+    int kx = on ? x + TG_W - d - 3 : x + 3;
+    pill(kx, y + 4, d, d, shade(track, -55));                                           /* soft shadow */
+    pill(kx, y + 3, d, d, 0xFFFFFF);                                                    /* knob */
+    pill(kx + 3, y + 5, d - 6, d - 6, on ? shade(c_accent, 70) : 0xE6E8EE);             /* inner highlight */
+}
+
 static void draw_settings(int cx, int cy, int cw, int ch) {
     (void)ch;
     text(cx + 14, cy + 12, "Desktop settings", c_win_text, c_win_bg);
-    fill(cx + 14, cy + 28, cw - 28, 1, 0xC8C8C8);
+    fill(cx + 14, cy + 34, cw - 28, 1, 0xC8C8C8);
     for (int i = 0; i < SDEFS; i++) {
         int ry = cy + SET_ROWS_Y + i * SET_ROW_H;
-        text(cx + 16, ry + 9, sdefs[i].label, c_win_text, c_win_bg);
+        text(cx + 16, ry + (SET_ROW_H - FONT_HEIGHT) / 2, sdefs[i].label, c_win_text, c_win_bg);
+        if (i + 1 < SDEFS) fill(cx + 14, ry + SET_ROW_H - 1, cw - 28, 1, 0xE2E4E8);
         int x, y, w, h;
         long v = setting_get(i);
         if (sdefs[i].type == ST_BOOL) {
             ctl_bool(i, &x, &y, &w, &h);
-            button(cx + x, cy + y, w, h, v ? "Yes" : "No", v ? c_accent : 0xA0A8B8, 0xFFFFFF);
+            draw_toggle(cx + x, cy + y, v != 0);
+            text(cx + x + w + 12, cy + y + (h - FONT_HEIGHT) / 2, v ? "On" : "Off", v ? c_win_text : c_win_dim, c_win_bg);
         } else if (sdefs[i].type == ST_INT) {
             char num[16]; num[0] = 0; scat_u(num, (unsigned long)v, sizeof(num));
             ctl_minus(i, &x, &y, &w, &h);
             button(cx + x, cy + y, w, h, "-", 0xD4D8E0, c_win_text);
-            text(cx + x + 22 + 8, cy + y + 5, num, c_win_text, c_win_bg);
+            text(cx + x + 22 + 8, cy + y + (h - FONT_HEIGHT) / 2, num, c_win_text, c_win_bg);
             ctl_plus(i, &x, &y, &w, &h);
             button(cx + x, cy + y, w, h, "+", 0xD4D8E0, c_win_text);
         } else {
@@ -505,8 +551,8 @@ static void draw_settings(int cx, int cy, int cw, int ch) {
     ctl_reset(&x, &y, &w, &h);
     fill(cx + 14, cy + y - 8, cw - 28, 1, 0xC8C8C8);
     button(cx + x, cy + y, w, h, "Reset to defaults", 0xD4D8E0, c_win_text);
-    text(cx + 14, cy + y + h + 10, "Changes are saved in /Settings/OS (plain text files)", c_win_dim, c_win_bg);
-    text(cx + 14, cy + y + h + 24, "(you can also edit that file by hand)", c_win_dim, c_win_bg);
+    text(cx + 14, cy + y + h + 12, "Changes are saved in /Settings/OS (plain text files)", c_win_dim, c_win_bg);
+    text(cx + 14, cy + y + h + 30, "(you can also edit that file by hand)", c_win_dim, c_win_bg);
 }
 
 /* A click inside the Settings window; (px, py) are relative to its drawing area */
@@ -516,7 +562,7 @@ static void settings_press(int px, int py) {
         long v = setting_get(i);
         if (sdefs[i].type == ST_BOOL) {
             ctl_bool(i, &x, &y, &w, &h);
-            if (in_rect(px, py, x, y, w, h)) { setting_change(i, !v); return; }
+            if (in_rect(px, py, x, y, w + 48, h)) { setting_change(i, !v); return; }      /* the switch and its On/Off text */
         } else if (sdefs[i].type == ST_INT) {
             ctl_minus(i, &x, &y, &w, &h);
             if (in_rect(px, py, x, y, w, h)) { setting_change(i, v - sdefs[i].step < sdefs[i].min ? sdefs[i].min : v - sdefs[i].step); return; }
@@ -637,11 +683,15 @@ static void draw_taskbar(void) {
         char t[24], d[24];
         time_string(t, sizeof(t), &now);
         int tw = tray_width(), tx = scr_w - tw - 4;
-        if (show_date && tb_h >= 28) {
+        if (tray_two_lines()) {
             date_string(d, sizeof(d), &now);
-            int y1 = tb_y + (tb_h - 2 * FONT_HEIGHT - 3) / 2;
+            int y1 = tb_y + (tb_h - 2 * FONT_HEIGHT) / 2;
             text(tx + (tw - slen(t) * FONT_WIDTH) / 2, y1, t, c_bar_text, c_bar);
-            text(tx + (tw - slen(d) * FONT_WIDTH) / 2, y1 + FONT_HEIGHT + 3, d, shade(c_bar_text, -70), c_bar);
+            text(tx + (tw - slen(d) * FONT_WIDTH) / 2, y1 + FONT_HEIGHT, d, shade(c_bar_text, -70), c_bar);
+        } else if (show_date) {
+            date_string(d, sizeof(d), &now);
+            scat(d, "  ", sizeof(d)); scat(d, t, sizeof(d));
+            text(tx + (tw - slen(d) * FONT_WIDTH) / 2, tb_y + (tb_h - FONT_HEIGHT) / 2, d, c_bar_text, c_bar);
         } else {
             text(tx + (tw - slen(t) * FONT_WIDTH) / 2, tb_y + (tb_h - FONT_HEIGHT) / 2, t, c_bar_text, c_bar);
         }
@@ -782,9 +832,9 @@ static void open_app(app_t kind) {
     gwin_t *w = &wins[slot];
     w->used = 1; w->kind = kind; w->minimized = 0; w->app_slot = -1; w->close_deadline = 0;
     switch (kind) {
-    case APP_ABOUT:    w->w = 340; w->h = 230; scopy(w->title, "About BrackOS", sizeof(w->title)); break;
-    case APP_SYSINFO:  w->w = 400; w->h = 190; scopy(w->title, "System Info", sizeof(w->title)); break;
-    case APP_SETTINGS: w->w = 470; w->h = 24 + SET_ROWS_Y + SDEFS * SET_ROW_H + 84; scopy(w->title, "Settings", sizeof(w->title)); break;
+    case APP_ABOUT:    w->w = 340; w->h = 262; scopy(w->title, "About BrackOS", sizeof(w->title)); break;
+    case APP_SYSINFO:  w->w = 420; w->h = 192; scopy(w->title, "System Info", sizeof(w->title)); break;
+    case APP_SETTINGS: w->w = 470; w->h = TITLE_H + 2 + SET_ROWS_Y + SDEFS * SET_ROW_H + 110; scopy(w->title, "Settings", sizeof(w->title)); break;
     case APP_CLIENT:   return;                       /* program windows are created by adopt_app_window() */
     }
     int n = 0;
@@ -1231,6 +1281,7 @@ void desktop_init(void) {
     last_minute = last_day = last_uptime_s = -1;
     last_pin_mask = -1;
     next_check = 0;
+    if (!mouse_irq_active()) { mouse_state.x = scr_w / 2; mouse_state.y = scr_h / 2; }
     cur_x = mouse_get()->x; cur_y = mouse_get()->y;
     reset_clip();
     active = 1;
@@ -1304,6 +1355,7 @@ void desktop_run(void) {
     if (!fb.available) return;
     font_init();
     desktop_init();
+    keyboard_mouse_keys(arrow_mouse);
     saved_idle_hook = input_idle_hook;
     input_event_t pending;
     int have_pending = 0;
@@ -1311,6 +1363,7 @@ void desktop_run(void) {
         /* The kernel is not preemptible: a program only runs while this thread is blocked or yielding. So the
          * desktop must never wait with a bare "hlt" (that is what input_wait does). It sleeps for one timer tick
          * at a time instead, which hands the CPU to every program that wants it. */
+        keyboard_service();
         if (saved_idle_hook) saved_idle_hook();                  /* whatever else wants to run while we wait (network polling) */
         desktop_tick();
         input_event_t ev;
@@ -1327,6 +1380,7 @@ void desktop_run(void) {
         sched_yield();                         /* drawing took a while: let the programs have their turn */
     }
     active = 0;
+    keyboard_mouse_keys(0);
     desktop_shutdown_apps();
     cursor_hide();
     input_idle_hook = saved_idle_hook;

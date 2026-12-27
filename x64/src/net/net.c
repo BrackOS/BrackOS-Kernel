@@ -2,7 +2,7 @@
 #include "netp.h"
 #include "udp.h"
 #include "tcp.h"
-#include "e1000.h"
+#include "nic.h"
 #include "string.h"
 #include "vga.h"
 #include "serial.h"
@@ -94,7 +94,7 @@ static void arp_send(uint16_t oper, const uint8_t *dst_mac, const uint8_t *tha, 
     memcpy(f + 28, net_cfg.ip, 4);   /* sender protocol address */
     memcpy(f + 32, tha, 6);
     memcpy(f + 38, tpa, 4);
-    e1000_send(f, 60);
+    nic_send(f, 60);
 }
 
 static void arp_request(const uint8_t *ip) {
@@ -147,7 +147,7 @@ int ip_send_l2(const uint8_t *dmac, const uint8_t *sip, const uint8_t *dip,
     memcpy(ip + 16, dip, 4);
     wr16(ip + 10, net_csum(ip, 20));
     memcpy(ip + 20, pl, len);
-    return e1000_send(f, (uint16_t)(ETH_HDR + 20 + len));
+    return nic_send(f, (uint16_t)(ETH_HDR + 20 + len));
 }
 
 int ip_send_nb(const uint8_t *dip, uint8_t proto, const uint8_t *pl, uint16_t len) {
@@ -199,7 +199,7 @@ static void handle_icmp(uint8_t *f, unsigned ihl, unsigned tot) {
         icmp[0] = 0;                                      /* echo reply */
         wr16(icmp + 2, 0);
         wr16(icmp + 2, net_csum(icmp, plen));
-        e1000_send(f, (uint16_t)(ETH_HDR + tot));
+        nic_send(f, (uint16_t)(ETH_HDR + tot));
     } else if (icmp[0] == 0) {                            /* echo reply: is it for our ping? */
         if (ping_state.active && !ping_state.got &&
             rd16(icmp + 4) == PING_ID && rd16(icmp + 6) == ping_state.seq) {
@@ -244,7 +244,7 @@ void net_rx_frame(uint8_t *f, uint16_t len) {
 void net_poll(void) {
     if (!ready || in_poll) return;
     in_poll = 1;
-    e1000_poll(net_rx_frame);
+    nic_poll(net_rx_frame);
     tcp_timers();
     in_poll = 0;
 }
@@ -276,31 +276,31 @@ int net_parse_ip(const char *s, uint8_t out[4]) {
 /* ---- Init and info ---- */
 
 void net_init(void) {
-    int r = e1000_init();
+    int r = nic_init();
     if (r != 0) {
-        serial_print("net: no usable e1000 NIC\n");
+        serial_print("net: no usable network card\n");
         return;
     }
-    memcpy(net_cfg.mac, e1000_mac(), 6);
+    memcpy(net_cfg.mac, nic_mac(), 6);
     ready = 1;
     sched_idle_hook = net_poll;       /* process frames whenever the CPU wakes up idle ... */
     input_idle_hook = net_poll;       /* ... or while the shell waits for a key */
-    serial_print("net: e1000 ready\n");
+    serial_print("net: card ready\n");
 }
 
 int net_ready(void) { return ready; }
 const uint8_t *net_ip(void) { return net_cfg.ip; }
 
 void net_print_info(void) {
-    if (!ready) { vga_print("No network interface (in QEMU add: -device e1000)\n"); return; }
+    if (!ready) { vga_print("No network interface (in QEMU add: -nic user,model=e1000 or model=rtl8139)\n"); return; }
     uint8_t b, d, f;
-    e1000_location(&b, &d, &f);
-    e1000_stats_t st;
-    e1000_get_stats(&st);
-    vga_print("eth0: Intel e1000 at PCI ");
+    nic_location(&b, &d, &f);
+    nic_stats_t st;
+    nic_get_stats(&st);
+    vga_print("eth0: "); vga_print(nic_name()); vga_print(" at PCI ");
     put_hex2(b); vga_print(":"); put_hex2(d); vga_print("."); vga_print_int(f);
-    vga_print(e1000_link_up() ? "  link up" : "  link DOWN");
-    if (e1000_irq_line()) { vga_print("  irq "); vga_print_int(e1000_irq_line()); vga_print(" ("); vga_print_int((int)e1000_irq_count()); vga_print(" taken)\n"); }
+    vga_print(nic_link_up() ? "  link up" : "  link DOWN");
+    if (nic_irq_line()) { vga_print("  irq "); vga_print_int(nic_irq_line()); vga_print(" ("); vga_print_int((int)nic_irq_count()); vga_print(" taken)\n"); }
     else vga_print("  polled\n");
     vga_print("  MAC:     "); print_mac(net_cfg.mac); vga_print("\n");
     vga_print("  IP:      "); net_print_ip(net_cfg.ip);

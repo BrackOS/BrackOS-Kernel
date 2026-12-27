@@ -45,3 +45,27 @@ int multiboot_cmdline_has(const char *word) {
     }
     return 0;
 }
+
+int multiboot_module(int index, uint32_t *start, uint32_t *end, const char **name) {
+    if (mbi_addr == 0) return 0;
+    uint32_t total = *(const uint32_t *)(uintptr_t)mbi_addr;
+    const uint8_t *p = (const uint8_t *)(uintptr_t)(mbi_addr + 8);
+    const uint8_t *limit = (const uint8_t *)(uintptr_t)(mbi_addr + total);
+    int n = 0;
+    while (p < limit) {
+        const mb_tag_t *t = (const mb_tag_t *)p;
+        if (t->type == MB_TAG_END) break;
+        if (t->type == MB_TAG_MODULE && t->size >= 16) {
+            if (n == index) {
+                const uint32_t *w = (const uint32_t *)p;
+                *start = w[2];
+                *end = w[3];
+                *name = (const char *)(p + 16);
+                return 1;
+            }
+            n++;
+        }
+        p += (t->size + 7) & ~7u;
+    }
+    return 0;
+}

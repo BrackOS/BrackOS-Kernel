@@ -148,8 +148,7 @@ int e1000_init(void) {
     pci_enable(d, 1, 1);                                       /* memory space + bus master */
 
     /* The 128 KB register window must not be cached */
-    if (paging_make_uncached(phys) != 0) return -4;
-    if (paging_make_uncached(phys + 0x1FFFF) != 0) return -4;
+    if (paging_map_mmio(phys, 0x20000, MMIO_UC) != 0) return -4;
     mmio = (volatile uint8_t *)PHYS_TO_VIRT(phys);
 
     /* Reset */

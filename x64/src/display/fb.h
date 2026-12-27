@@ -23,6 +23,7 @@ extern framebuffer_t fb;
 /* Setup */
 int  fb_init(void);                 /* read GRUB's framebuffer tag; 1 if usable */
 void fb_enable_backbuffer(void);    /* allocate the back buffer (needs the heap) */
+void fb_panic_mode(void);           /* crash path: draw straight to the screen, no back buffer */
 
 /* Putting the picture on screen. Drawing only touches the back buffer and
  * remembers the changed region; fb_present() copies just that region. */

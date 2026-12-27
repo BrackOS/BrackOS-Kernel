@@ -10,3 +10,5 @@ taskbar_height=40
 show_clock=y
 show_date=y
 clock_24h=y
+mouse_accel=2
+mouse_keys=y

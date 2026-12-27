@@ -2,6 +2,7 @@
 #include "multiboot.h"
 #include "heap.h"
 #include "serial.h"
+#include "paging.h"
 #include <stdint.h>
 
 framebuffer_t fb = {0};
@@ -76,14 +77,23 @@ int fb_init(void) {
         serial_print("FB: GRUB gave a text or non-32-bit mode, using the text console\n");
         return 0;
     }
-    if (tag->addr == 0 || tag->addr >= 0x100000000ULL ||
+    if (tag->addr == 0 || tag->addr >= (1ULL << 52) ||
         tag->width < 320 || tag->width > 4096 || tag->height < 200 || tag->height > 4096 ||
         tag->pitch < tag->width * 4 || (tag->pitch & 3) != 0) {
         serial_print("FB: unusable framebuffer, using the text console\n");
         return 0;
     }
 
-    fb.buffer = (uint32_t *)(uintptr_t)tag->addr;
+    /* The framebuffer is device memory, often in a PCI BAR above 4 GB (the
+     * boot page tables only cover the first 4 GB). Map it write-combining:
+     * much faster than uncached for the big copies done by fb_present(). */
+    void *fbv = paging_ioremap(tag->addr, (uint64_t)tag->pitch * tag->height, MMIO_WC);
+    if (!fbv) {
+        serial_print("FB: cannot map the framebuffer, using the text console\n");
+        return 0;
+    }
+
+    fb.buffer = (uint32_t *)fbv;
     fb.draw   = fb.buffer;                 /* no back buffer until the heap exists */
     fb.width  = tag->width;
     fb.height = tag->height;
@@ -117,6 +127,16 @@ void fb_enable_backbuffer(void) {
     fb.draw = back;
     fb.double_buffered = 1;
     dirty_any = 0;
+}
+
+/* Used by the crash handler: whatever is wrong may involve the heap or the back
+ * buffer, so from here on draw directly to video memory. */
+void fb_panic_mode(void) {
+    if (!fb.available) return;
+    fb.draw = fb.buffer;
+    fb.double_buffered = 0;
+    dirty_any = 0;
+    fb_reset_clip();
 }
 
 /* ---- Dirty region and presenting ---- */

@@ -4,6 +4,7 @@
 #include "input.h"
 #include "idt.h"
 #include "serial.h"
+#include "ps2.h"
 #include <stdint.h>
 
 /* PS/2 controller ports and status bits */
@@ -64,6 +65,7 @@ static int mouse_send(uint8_t byte) {
 
 static void ps2_mouse_init(void) {
     if (mouse_ready) return;
+    if (!ps2_present()) return;          /* no 8042: nothing to talk to */
 
     while (inb(PS2_STATUS_CMD) & PS2_OUT_FULL) (void)inb(PS2_DATA);   /* flush */
 
@@ -96,19 +98,8 @@ static void ps2_mouse_init(void) {
 
 /* ---- Packets ---- */
 
-static void handle_byte(uint8_t b) {
-    if (packet_idx == 0 && !(b & 0x08)) return;     /* not a first byte: out of sync, skip */
-    packet[packet_idx++] = b;
-    if (packet_idx < 3) return;
-    packet_idx = 0;
-
-    if (packet[0] & 0xC0) return;                   /* overflow: discard this packet */
-
-    /* 9-bit signed movement: the sign bits live in the first byte */
-    int dx = (int)packet[1] - (int)((packet[0] << 4) & 0x100);
-    int dy = (int)packet[2] - (int)((packet[0] << 3) & 0x100);
-    dy = -dy;                                       /* PS/2 counts up as positive; the screen counts down */
-
+/* Move the pointer (kept on screen), set the held buttons and queue the events */
+static void apply(int dx, int dy, uint8_t buttons) {
     int w = fb.available ? (int)fb.width  : 1024;
     int h = fb.available ? (int)fb.height : 768;
     int x = mouse_state.x + dx;
@@ -122,16 +113,47 @@ static void handle_byte(uint8_t b) {
     mouse_state.dy = dy;
     mouse_state.x = x;
     mouse_state.y = y;
-    mouse_state.buttons = packet[0] & 0x07;
-    mouse_state.left_pressed   = (packet[0] & 0x01) != 0;
-    mouse_state.right_pressed  = (packet[0] & 0x02) != 0;
-    mouse_state.middle_pressed = (packet[0] & 0x04) != 0;
+    mouse_state.buttons = buttons;
+    mouse_state.left_pressed   = (buttons & 0x01) != 0;
+    mouse_state.right_pressed  = (buttons & 0x02) != 0;
+    mouse_state.middle_pressed = (buttons & 0x04) != 0;
 
-    input_push_mouse(x, y, dx, dy, mouse_state.buttons);
+    input_push_mouse(x, y, dx, dy, buttons);
+}
+
+static int accel = 2;
+
+void mouse_set_accel(int level) { accel = level < 0 ? 0 : level > 5 ? 5 : level; }
+int  mouse_accel(void) { return accel; }
+
+void mouse_nudge(int dx, int dy, uint8_t buttons) {
+    apply(dx, dy, buttons);
+}
+
+static void handle_byte(uint8_t b) {
+    if (packet_idx == 0 && !(b & 0x08)) return;     /* not a first byte: out of sync, skip */
+    packet[packet_idx++] = b;
+    if (packet_idx < 3) return;
+    packet_idx = 0;
+
+    if (packet[0] & 0xC0) return;                   /* overflow: discard this packet */
+
+    /* 9-bit signed movement: the sign bits live in the first byte */
+    int dx = (int)packet[1] - (int)((packet[0] << 4) & 0x100);
+    int dy = (int)packet[2] - (int)((packet[0] << 3) & 0x100);
+    dy = -dy;                                       /* PS/2 counts up as positive; the screen counts down */
+
+    /* Fast movements travel further; slow ones stay precise */
+    if ((dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy) > 6) {
+        dx = dx * (4 + accel) / 4;
+        dy = dy * (4 + accel) / 4;
+    }
+    apply(dx, dy, packet[0] & 0x07);
 }
 
 static void drain(void) {
-    for (;;) {
+    if (!ps2_present()) return;
+    for (int n = 0; n < 256; n++) {
         uint8_t st = inb(PS2_STATUS_CMD);
         if (!(st & PS2_OUT_FULL) || !(st & PS2_AUX_DATA)) break;
         handle_byte(inb(PS2_DATA));

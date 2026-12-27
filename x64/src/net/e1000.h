@@ -2,13 +2,12 @@
 #define E1000_H
 
 #include <stdint.h>
+#include "nic.h"
 
 /* Intel PRO/1000 (82540/82545 family - what QEMU's "-device e1000" emulates).
  * Polled: no interrupts yet. Frames are raw Ethernet without the CRC. */
 
-typedef struct {
-    uint32_t rx_frames, tx_frames, rx_dropped, tx_dropped;
-} e1000_stats_t;
+typedef nic_stats_t e1000_stats_t;
 
 int  e1000_init(void);                         /* 0 = ready, negative = no usable NIC */
 int  e1000_present(void);

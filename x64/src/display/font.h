@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #define FONT_WIDTH 8
-#define FONT_HEIGHT 8
+#define FONT_HEIGHT 16
 #define FONT_CHAR_COUNT 128
 
 extern const uint8_t font_data[FONT_CHAR_COUNT][FONT_HEIGHT];

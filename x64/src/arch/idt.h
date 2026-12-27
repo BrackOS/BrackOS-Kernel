@@ -26,6 +26,7 @@ typedef struct {
 
 // Exception handlers
 void idt_init(void);
+void idt_early_init(int use_ist);   /* exception handlers only, interrupts stay off */
 void exception_handler(uintptr_t vector, uintptr_t error_code, uintptr_t ip, trap_frame_t *frame);
 void irq_handler(uintptr_t vector, trap_frame_t *frame);
 

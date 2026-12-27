@@ -1,5 +1,6 @@
 #include "recovery.h"
 #include "vga.h"
+#include "ps2.h"
 #include "io.h"
 #include "version.h"
 
@@ -61,11 +62,11 @@ void recovery_run_diagnostics(void) {
     
     /* Test keyboard */
     uint8_t status = inb(0x64);
-    if (status & 0x01) {
-        vga_print("[OK] Keyboard ready\n");
+    if (status != 0xFF) {          /* 0xFF: no controller there */
+        vga_print("[OK] Keyboard controller present\n");
     } else {
         vga_set_color(VGA_COLOR_YELLOW, VGA_COLOR_BLACK);
-        vga_print("[WARN] Keyboard not ready\n");
+        vga_print("[WARN] No keyboard controller\n");
         vga_set_color(VGA_COLOR_CYAN, VGA_COLOR_BLACK);
     }
     
@@ -78,8 +79,10 @@ void recovery_run_diagnostics(void) {
         vga_print("\n");
         vga_set_color(VGA_COLOR_WHITE, VGA_COLOR_BLACK);
         vga_print("Press any key to continue...\n");
-        while ((inb(0x64) & 0x01) == 0);
-        inb(0x60);
+        if (ps2_present()) {                 /* no 8042: nothing could ever answer, do not wait */
+            while ((inb(0x64) & 0x01) == 0);
+            inb(0x60);
+        }
     }
     
     vga_set_color(VGA_COLOR_WHITE, VGA_COLOR_BLACK);

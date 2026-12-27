@@ -2,10 +2,12 @@
 #include "io.h"
 #include "vga.h"
 #include "string.h"
+#include "acpi.h"
 
 uptime_t system_uptime = {0, 0, 0, 0};
 static rtc_time_t last_time = {0};
 static uint8_t rtc_initialized = 0;
+static uint8_t rtc_century_reg = 0x32;   /* common default; the ACPI FADT names the real one */
 
 /* Read byte from CMOS */
 static uint8_t cmos_read(uint8_t addr) {
@@ -39,6 +41,10 @@ void rtc_init(void) {
     if (rtc_initialized) return;
     
     vga_print("RTC: Initializing...\n");
+
+    int cent = acpi_rtc_century_register();
+    if (cent) rtc_century_reg = (uint8_t)cent;
+    if (!(cmos_read(0x0D) & 0x80)) vga_print("RTC: warning: battery flat or clock never set, time is unreliable\n");
     
     /* Read initial time (rtc_read_time waits for any update to finish) */
     rtc_read_time(&last_time);
@@ -78,7 +84,7 @@ typedef struct {
     uint8_t second, minute, hour, day_of_week, day, month, year, century;
 } rtc_raw_t;
 
-#define RTC_CENTURY 0x32   /* common (not universal) century register */
+#define RTC_CENTURY rtc_century_reg
 
 /* Wait for the "update in progress" flag to clear (bounded, so a dead RTC
  * cannot hang the kernel) */
@@ -142,6 +148,15 @@ void rtc_read_time(rtc_time_t *time) {
 
     /* Century register is missing or garbage on some machines: assume 20xx */
     if (century < 19 || century > 21) century = 20;
+
+    /* A flat battery or a clock that was never set can leave nonsense behind:
+     * keep every field in range so nothing downstream sees month 0 or hour 99 */
+    if (second > 59) second = 0;
+    if (minute > 59) minute = 0;
+    if (hour > 23) hour = 0;
+    if (month < 1 || month > 12) month = 1;
+    if (day < 1 || day > 31) day = 1;
+    if (dow < 1 || dow > 7) dow = 1;
 
     time->second = second;
     time->minute = minute;

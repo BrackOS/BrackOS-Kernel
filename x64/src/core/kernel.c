@@ -15,6 +15,7 @@
 #include "timer.h"
 #include "cpu.h"
 #include "meminfo.h"
+#include "bootlog.h"
 #include "heap.h"
 #include "readline.h"
 #include "multiboot.h"
@@ -130,6 +131,7 @@ static void cmd_settings(const char *args) {
 
 void process_command(char *cmd) {
     if (strlen(cmd) == 0) return;
+    if (blk_shell(cmd)) return;                  /* disks, blkread, blkwrite */
     
     if (strcmp(cmd, "help") == 0) {
         vga_print("BrackOS v" BRACKOS_VERSION " Commands:\n");
@@ -152,6 +154,12 @@ void process_command(char *cmd) {
         vga_print("  reboot     - Reboot\n");
         vga_print("  repeat N CMD - Run command N times\n");
         vga_print("  history    - Show recent commands (history clear)\n");
+        vga_print("  bootinfo   - Firmware, display and memory as seen at boot\n");
+        vga_print("  dmesg      - Everything the console printed since boot\n");
+        vga_print("  disks      - List disks (IDE, NVMe, RAM)\n");
+        vga_print("  blkread D L - Hex dump of sector L on disk D\n");
+        vga_print("  mmio       - Device memory mappings (framebuffer, APIC, ...)\n");
+        vga_print("  mmiotest   - Test mappings above 4 GB (needs RAM above 4 GB)\n");
         vga_print("  heap       - Kernel heap statistics\n");
         vga_print("  pmm        - Physical memory (page frame) statistics\n");
         vga_print("  brkf ...   - BRKF filesystem on the second disk (brkf help)\n");
@@ -214,6 +222,18 @@ void process_command(char *cmd) {
         for (const char *p = &cmd[5]; *p >= '0' && *p <= '9'; p++) pid = pid * 10 + (*p - '0');
         if (sched_kill(pid) == 0) vga_print("Killed\n");
         else vga_print("No such user process\n");
+    }
+    else if (strcmp(cmd, "bootinfo") == 0) {
+        boot_report();
+    }
+    else if (strcmp(cmd, "mmio") == 0) {
+        paging_print_mmio();
+    }
+    else if (strcmp(cmd, "mmiotest") == 0) {
+        paging_selftest();
+    }
+    else if (strcmp(cmd, "dmesg") == 0) {
+        boot_dmesg();
     }
     else if (strcmp(cmd, "apic") == 0) {
         apic_print_info();
@@ -620,25 +640,35 @@ static void crash_test(const char *what) {
 void kmain(uint32_t mbi_addr) {
     serial_init();
     multiboot_init(mbi_addr);
-    vga_init();
 
-    /* If GRUB set up a graphics mode, the console draws on the framebuffer
-     * from here on (before this point, text goes to the invisible VGA text
-     * buffer and to the serial port). */
-    if (fb_init()) {
-        vga_use_framebuffer();
-    }
+    /* Console first: if GRUB set up a graphics mode (always the case under
+     * UEFI) the console draws on the framebuffer from here on; otherwise it
+     * uses VGA text mode. Everything is mirrored to the serial port. */
+    fb_init();
+    vga_init();
+    vga_print("BrackOS v" BRACKOS_VERSION " starting\n");
+    boot_report();
+
+    /* Report CPU exceptions on screen from now on, instead of rebooting
+     * silently on a triple fault. */
+    boot_stage("early exception handlers");
+    idt_early_init(0);
 
     /* Protection first: our own GDT/TSS (crash stacks), then tighter page
      * tables (null page, stack guard, W^X). The new GDT has to be live
      * before paging makes the boot-time GDT in the code section read-only. */
+    boot_stage("GDT/TSS");
     gdt_init();
+    idt_early_init(1);                           /* TSS is live: double faults get their own stack */
+    boot_stage("page tables");
     paging_init();
 
     /* Physical memory from the Multiboot2 map, then a heap carved out of it */
+    boot_stage("physical memory + heap");
     pmm_init(mbi_addr);
     {
-        uint32_t heap_frames = 4096;             /* try 16 MB, then 4 MB, then 1 MB */
+        /* A full-HD back buffer alone is 8 MB, so try 64 MB, then 16, 4 and 1 MB */
+        uint32_t heap_frames = 16384;
         uint64_t heap_phys = 0;
         while (heap_frames >= 256) {
             heap_phys = pmm_alloc_frames(heap_frames);
@@ -651,46 +681,60 @@ void kmain(uint32_t mbi_addr) {
             vga_print("WARNING: no memory available for the kernel heap\n");
         }
     }
+    boot_stage("back buffer");
     fb_enable_backbuffer();                      /* needs the heap */
 
     /* Multitasking: address spaces, SSE for user code, the scheduler (the
      * boot context becomes task 1, "kshell"), and the SYSCALL instruction */
+    boot_stage("address spaces, FPU/SSE, scheduler, syscalls");
     vmm_init();
     fpu_init();
     sched_init();
     syscall_init();
 
+    boot_stage("input + keyboard");
     input_init();
     keyboard_init();
+    boot_stage("interrupts (IDT + PIC)");
+    apic_prepare();                              /* make sure 8259 interrupts can reach the CPU */
     idt_init();
     interrupts_enable();
     
     /* Initialize timer and RTC */
+    boot_stage("timer + RTC");
     timer_init();
     pic_enable_irq(0); /* Enable timer interrupt */
     rtc_init();
     
     /* Switch from the legacy PIC to the APIC if the machine supports it */
     if (!multiboot_cmdline_has("noapic")) {
+        boot_stage("APIC (ACPI tables, timer calibration)");
         apic_init();
     }
+    timer_check();
+    if (!timer_alive()) vga_print("WARNING: the timer is not ticking\n");
 
     recovery_init();
 
     /* Keyboard and mouse now feed the event queue from their interrupts */
+    boot_stage("mouse");
     mouse_init();
     keyboard_enable_irq();
     
+    boot_stage("PCI");
+    pci_init();
+    boot_stage("disks");
     blk_init();
     brkf_boot_mount();
 
-    pci_init();
+    boot_stage("network");
     net_init();
     if (net_ready()) {
         if (dhcp_start(2, 100) == 0) { vga_print("Network: DHCP gave "); net_print_ip(net_ip()); vga_print("\n"); }
         else vga_print("Network: no DHCP server, using the default address\n");
     }
 
+    boot_stage("FAT32");
     if (fat32_init(0) != 0) {
         vga_set_color(VGA_COLOR_YELLOW, VGA_COLOR_BLACK);
         vga_print("Warning: FAT32 init failed (no disk?)\n");
@@ -701,6 +745,7 @@ void kmain(uint32_t mbi_addr) {
         recovery_safe_mode();
     }
     
+    boot_stage("shell");
     fs_shell_init();
     shell_loop();
     
