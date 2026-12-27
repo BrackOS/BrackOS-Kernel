@@ -47,7 +47,7 @@ const char *blk_name(int drive)   { return blk_present(drive) ? devs[drive].name
 int blk_writable(int drive)       { return blk_present(drive) && devs[drive].writable; }
 
 int blk_read(int d, uint64_t lba, uint32_t count, void *buf) {
-    if (!blk_present(d) || count == 0 || count > 255 || lba + count > devs[d].sectors) return -1;
+    if (!blk_present(d) || count == 0 || count > 255 || lba >= devs[d].sectors || count > devs[d].sectors - lba) return -1;
     return devs[d].rd(devs[d].ctx, lba, count, buf);
 }
 
