@@ -2,7 +2,7 @@
 
 **A small, readable 64-bit x86 operating system, written from scratch in C and assembly.**
 
-BrackOS boots through GRUB (Multiboot2) into long mode and brings up a graphics console, a text shell, a mouse-driven desktop, a preemptive multitasking kernel with user-mode processes, two filesystems, a TCP/IP stack with HTTPS, a C compiler that runs *inside* the OS, a package manager, and a Lua interpreter. The whole system is small enough to read in a weekend.
+BrackOS boots through GRUB (Multiboot2) into long mode and brings up a graphics console, a text shell, a mouse-driven desktop, a preemptive multitasking kernel with user-mode processes, two filesystems, a TCP/IP stack with HTTPS, a C compiler that runs *inside* the OS, and a Lua interpreter. The whole system is small enough to read in a weekend.
 
 ![The BrackOS desktop with the Calculator and About windows open](x64/docs/desktop.png)
 
@@ -650,8 +650,8 @@ In QEMU use `-nic user,model=e1000` (or `model=rtl8139`). Then, at the BrackOS s
 ```text
 > dhcp
 > ifconfig
-> nslookup example.org
-> http https://example.org
+> nslookup example.com
+> http https://example.com
 ```
 
 Notes for QEMU's default user-mode network: the guest normally receives an address in `10.0.2.0/24` with the gateway at `10.0.2.2` and DNS at `10.0.2.3`. Pinging external hosts may not get replies because QEMU's user networking does not forward ICMP in every configuration; use `nslookup` or `http` to test connectivity.
@@ -816,7 +816,8 @@ The kernel release string lives in `src/core/version.h`.
 
 ## Known limitations
 
-* **Experimental.** Verified mainly in QEMU; on physical hardware only booting and keyboard input are confirmed.
+* **Experimental.** Verified mainly in QEMU; on physical hardware there may still be issues.
+* **BRKF is hopelessly broken** It was added in the early stages while BrackOS only worked in QEMU, but is now terribly outdated and never works. (Besides, there is now networking if booting natively)
 * **No security model.** There are no users or permissions (`getuid` is always 0), signals only terminate, and `chmod`/`chown` do not exist.
 * **HTTPS without certificate validation.** Anyone able to intercept the connection can impersonate a server. `bndl` catalogues are unsigned.
 * **No USB, no Wi-Fi, no AHCI.** Input must be PS/2 (no USB keyboards, mice or I2C touchpads); storage is IDE, a RAM disk or read-only NVMe (no SATA/AHCI, no USB sticks); networking is wired Intel e1000 or Realtek.
@@ -834,7 +835,7 @@ The kernel release string lives in `src/core/version.h`.
 
 ## Licenses and credits
 
-* **BrackOS** is an original hobby project by its author.
+* **BrackOS** is an original hobby project by Jack Cortines, Brent R, and Jayden Lenz.
 * **Lua 5.5.1**, Copyright (C) 1994-2026 Lua.org, PUC-Rio, is included unmodified under the MIT license (`third_party/lua-5.5.1/COPYRIGHT`, also installed as `/docs/LUA_COPYRIGHT.txt`).
 * **Font:** the 8x16 glyph bitmaps are derived from **DejaVu Sans Mono** (Bitstream Vera licence); see [`docs/FONT_LICENSE.txt`](docs/FONT_LICENSE.txt).
 * **GRUB 2** (GPLv3) is used as the bootloader and is not modified by this project.
